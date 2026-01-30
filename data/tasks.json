@@ -1,0 +1,16 @@
+{
+  "tasks": [
+    {
+      "id": "seed-1",
+      "title": "Welcome to Jarvis Kanban",
+      "description": "Add tasks and drag them between columns. Use the Schedule tab to see upcoming deadlines.",
+      "status": "backlog",
+      "priority": "medium",
+      "tags": ["setup"],
+      "estimateHours": 1,
+      "dueDate": null,
+      "createdAt": "2026-01-30T23:10:00.000Z",
+      "updatedAt": "2026-01-30T23:10:00.000Z"
+    }
+  ]
+}
