@@ -5,6 +5,7 @@ import {
   DndContext,
   DragEndEvent,
   PointerSensor,
+  useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
@@ -49,8 +50,13 @@ function Column(props: {
   tasks: Task[];
   onOpenTask: (t: Task) => void;
 }) {
+  const { setNodeRef, isOver } = useDroppable({ id: props.status });
+
   return (
-    <div className="flex min-w-[260px] flex-1 flex-col rounded-xl border border-zinc-200 bg-zinc-50">
+    <div
+      ref={setNodeRef}
+      className={`flex min-w-[260px] flex-1 flex-col rounded-xl border border-zinc-200 bg-zinc-50 ${isOver ? "ring-2 ring-zinc-400" : ""}`}
+    >
       <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
         <div className="text-sm font-semibold text-zinc-900">{props.title}</div>
         <div className="text-xs text-zinc-600">{props.tasks.length}</div>
@@ -118,6 +124,9 @@ export function KanbanBoard() {
   const [editTask, setEditTask] = useState<Task | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [quickTitle, setQuickTitle] = useState("");
+  const [query, setQuery] = useState("");
+
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   async function refresh() {
@@ -145,7 +154,25 @@ export function KanbanBoard() {
       blocked: [],
       done: [],
     };
-    for (const t of tasks) map[t.status].push(t);
+
+    const q = query.trim().toLowerCase();
+    const filtered = q
+      ? tasks.filter((t) => {
+          const hay = [
+            t.title,
+            t.description || "",
+            ...(t.tags || []),
+            t.priority,
+            t.status,
+          ]
+            .join(" ")
+            .toLowerCase();
+          return hay.includes(q);
+        })
+      : tasks;
+
+    for (const t of filtered) map[t.status].push(t);
+
     // simple sort: dueDate first, then updatedAt desc
     for (const k of Object.keys(map) as TaskStatus[]) {
       map[k].sort((a, b) => {
@@ -156,7 +183,7 @@ export function KanbanBoard() {
       });
     }
     return map;
-  }, [tasks]);
+  }, [tasks, query]);
 
   function findTask(id: string) {
     return tasks.find((t) => t.id === id) || null;
@@ -234,28 +261,70 @@ export function KanbanBoard() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Jarvis Kanban</h1>
-          <p className="text-sm text-zinc-600">
-            Track what you give me. Drag tasks between columns.
-          </p>
+      <div className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold">Jarvis Kanban</h1>
+            <p className="text-sm text-zinc-600">
+              Track what you give me. Drag tasks between columns.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              className="h-10 rounded-md border border-zinc-300 bg-white px-4 text-sm hover:bg-zinc-50"
+              onClick={() => refresh()}
+              disabled={loading || busy}
+            >
+              Refresh
+            </button>
+            <button
+              className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+              onClick={() => setCreateOpen(true)}
+              disabled={busy}
+            >
+              New task
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            className="h-10 rounded-md border border-zinc-300 bg-white px-4 text-sm hover:bg-zinc-50"
-            onClick={() => refresh()}
-            disabled={loading || busy}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <form
+            className="flex flex-1 items-center gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const title = quickTitle.trim();
+              if (!title) return;
+              setBusy(true);
+              try {
+                const created = await createTask({ title, status: "backlog" });
+                setTasks((prev) => [created, ...prev]);
+                setQuickTitle("");
+              } finally {
+                setBusy(false);
+              }
+            }}
           >
-            Refresh
-          </button>
-          <button
-            className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
-            onClick={() => setCreateOpen(true)}
-            disabled={busy}
-          >
-            New task
-          </button>
+            <input
+              className="h-10 w-full min-w-[240px] flex-1 rounded-md border border-zinc-300 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-zinc-400"
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="Quick add task…"
+            />
+            <button
+              className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+              disabled={busy || !quickTitle.trim()}
+              type="submit"
+            >
+              Add
+            </button>
+          </form>
+
+          <input
+            className="h-10 w-full min-w-[220px] rounded-md border border-zinc-300 bg-white px-3 text-sm outline-none focus:ring-2 focus:ring-zinc-400 md:max-w-xs"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search (title, tags, status…)"
+          />
         </div>
       </div>
 
@@ -271,14 +340,13 @@ export function KanbanBoard() {
         <DndContext sensors={sensors} onDragEnd={onDragEnd}>
           <div className="grid gap-3 lg:grid-cols-4">
             {STATUSES.map((s) => (
-              <div key={s.key} id={s.key}>
-                <Column
-                  status={s.key}
-                  title={s.label}
-                  tasks={byStatus[s.key]}
-                  onOpenTask={(t) => setEditTask(t)}
-                />
-              </div>
+              <Column
+                key={s.key}
+                status={s.key}
+                title={s.label}
+                tasks={byStatus[s.key]}
+                onOpenTask={(t) => setEditTask(t)}
+              />
             ))}
           </div>
         </DndContext>
